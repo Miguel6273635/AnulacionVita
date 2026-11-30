@@ -1400,6 +1400,20 @@ sap.ui.define([
             ).trim();
         },
 
+        _isHiddenAuxiliaryDisplayItem: function (oDetail) {
+            var sEbelp = String(
+                oDetail && oDetail.Ebelp || ""
+            ).trim();
+            var sCharg = String(
+                oDetail && oDetail.Charg || ""
+            ).trim().toUpperCase();
+
+            // Regla únicamente visual: no mostrar embalajes/auxiliares sin
+            // posición de pedido ni registros cuyo lote sea VITAFOODS.
+            // El registro original permanece en /previewItems para el POST.
+            return !sEbelp || sCharg === "VITAFOODS";
+        },
+
         _buildMaterialDetails: function (aRawDetails, oMaterialContext) {
             var sSourceBasePath = String(
                 oMaterialContext &&
@@ -2025,9 +2039,7 @@ sap.ui.define([
             bSelected
         ) {
             var oTargetRow = null;
-            var mMatDocScopes = {};
             var iMatches = 0;
-            var mHuMatches = {};
 
             (aPreview || []).some(function (oRow, iIndex) {
                 if (
@@ -2045,62 +2057,37 @@ sap.ui.define([
                 return { materialCount: 0, matches: 0, huCount: 0 };
             }
 
+            // Selector maestro exclusivo de esta HU. No propaga por MatDoc,
+            // material, lote, pedido ni hacia otras HUs. Después de usarlo,
+            // cada mercancía puede ajustarse con su casilla individual.
             this._getHuMaterialEntries(oTargetRow).forEach(
                 function (oDetail) {
-                    var sScopeKey =
-                        this._getEccMatDocSelectionKey(oDetail);
-
-                    if (
-                        sScopeKey &&
-                        oDetail.MaterialSelectable !== false
-                    ) {
-                        mMatDocScopes[sScopeKey] = {
-                            GrMatDoc: oDetail.GrMatDoc,
-                            GrYear: oDetail.GrYear
-                        };
+                    if (oDetail.MaterialSelectable !== true) {
+                        return;
                     }
-                }.bind(this)
+
+                    oDetail.MaterialSelected = bSelected;
+                    oDetail.PositionAction = bSelected
+                        ? "ANULAR"
+                        : "CONSERVAR";
+                    oDetail.PositionActionText = bSelected
+                        ? "Anular"
+                        : "Conservar";
+                    oDetail.PositionActionState = bSelected
+                        ? "Error"
+                        : "Success";
+                    iMatches++;
+                }
             );
 
-            Object.keys(mMatDocScopes).forEach(
-                function (sScopeKey) {
-                    var oScope = mMatDocScopes[sScopeKey];
-                    var oResult = this._setMaterialSelectionByMatDoc(
-                        aPreview,
-                        oScope.GrMatDoc,
-                        oScope.GrYear,
-                        bSelected
-                    );
-
-                    iMatches += oResult.matches;
-
-                    if (oResult.huCount) {
-                        (aPreview || []).forEach(function (oRow) {
-                            if (!this._isHU(oRow)) {
-                                return;
-                            }
-
-                            var bHasScope =
-                                this._getHuMaterialEntries(oRow).some(
-                                    function (oDetail) {
-                                        return this._getEccMatDocSelectionKey(
-                                            oDetail
-                                        ) === sScopeKey;
-                                    }.bind(this)
-                                );
-
-                            if (bHasScope) {
-                                mHuMatches[this._getHuKey(oRow)] = true;
-                            }
-                        }.bind(this));
-                    }
-                }.bind(this)
-            );
+            if (bSelected) {
+                oTargetRow.HuFlowExpanded = true;
+            }
 
             return {
-                materialCount: Object.keys(mMatDocScopes).length,
+                materialCount: iMatches,
                 matches: iMatches,
-                huCount: Object.keys(mHuMatches).length
+                huCount: iMatches ? 1 : 0
             };
         },
 
@@ -2129,7 +2116,11 @@ sap.ui.define([
                                     "/itemDetails",
                                 Ebeln: oOption.Ebeln || ""
                             }
-                        );
+                        ).filter(function (oDetail) {
+                            return !this._isHiddenAuxiliaryDisplayItem(
+                                oDetail
+                            );
+                        }.bind(this));
 
                     return Object.assign({}, oOption, {
                         HuPreviewPath: sPreviewPath,
@@ -2146,7 +2137,13 @@ sap.ui.define([
                                 : aMaterialDetails.length + " materiales"
                     });
                 }.bind(this)
-            );
+            ).filter(function (oOption) {
+                return oOption.MaterialDetails.length > 0;
+            }).map(function (oOption, iVisibleOptionIndex) {
+                return Object.assign({}, oOption, {
+                    FlowPosition: iVisibleOptionIndex + 1
+                });
+            });
         },
 
         _buildPreviewDisplayRows: function (aPreview, mExpandedGroups) {
@@ -2290,17 +2287,31 @@ sap.ui.define([
                                 sourceBasePath: sPreviewPath +
                                     "/huMaterialDetails"
                             }
-                        );
+                        ).filter(function (oDetail) {
+                            return !this._isHiddenAuxiliaryDisplayItem(
+                                oDetail
+                            );
+                        }.bind(this));
+                    var aVisibleFlowOptions = this._isHU(oEntry.row)
+                        ? this._buildHuFlowOptions(
+                            oEntry.row,
+                            sPreviewPath
+                        )
+                        : [];
                     var aAllHuMaterials =
                         this._getHuMaterialEntries(oEntry.row);
-                    var iSelectedHuMaterials =
+                    var aSelectableHuMaterials =
                         aAllHuMaterials.filter(function (oDetail) {
+                            return oDetail.MaterialSelectable === true;
+                        });
+                    var iSelectedHuMaterials =
+                        aSelectableHuMaterials.filter(function (oDetail) {
                             return oDetail.MaterialSelected === true;
                         }).length;
                     var bCanExpandHuFlow =
                         this._isHU(oEntry.row) &&
                         (
-                            (oEntry.row.providerOptions || []).length > 0 ||
+                            aVisibleFlowOptions.length > 0 ||
                             aHuMaterialDetails.length > 0
                         );
                     var bHuFlowExpanded =
@@ -2321,13 +2332,13 @@ sap.ui.define([
                             ? "Ocultar detalle de esta HU"
                             : "Mostrar detalle de esta HU",
                         HuMaterialSelected:
-                            aAllHuMaterials.length > 0 &&
+                            aSelectableHuMaterials.length > 0 &&
                             iSelectedHuMaterials ===
-                                aAllHuMaterials.length,
+                                aSelectableHuMaterials.length,
                         HuMaterialPartiallySelected:
                             iSelectedHuMaterials > 0 &&
                             iSelectedHuMaterials <
-                                aAllHuMaterials.length,
+                                aSelectableHuMaterials.length,
                         HasHuMaterialDetails:
                             aHuMaterialDetails.length > 0,
                         HuMaterialDetails: aHuMaterialDetails,
@@ -2338,12 +2349,7 @@ sap.ui.define([
                                     " materiales sin pedido",
                         GroupCountText: "",
                         GroupDocumentsText: "",
-                        FlowOptions: this._isHU(oEntry.row)
-                            ? this._buildHuFlowOptions(
-                                oEntry.row,
-                                sPreviewPath
-                            )
-                            : []
+                        FlowOptions: aVisibleFlowOptions
                     }));
                 }.bind(this));
             }.bind(this));
@@ -2536,15 +2542,18 @@ sap.ui.define([
 
                 if (!oMaterialResult.materialCount) {
                     MessageToast.show(
-                        "Esta HU no contiene números de material para seleccionar."
+                        "Esta HU no contiene mercancías seleccionables."
                     );
                     return;
                 }
 
+                var oSelectionSummary =
+                    this._applyContractSelectionRules(aPreview);
                 var iSelectedMaterials =
                     this._getSelectedMaterials(aPreview).length;
 
                 oVM.setProperty("/preview", aPreview);
+                oVM.setProperty("/eccPlan", oSelectionSummary);
                 oVM.setProperty(
                     "/materialSelectionCount",
                     iSelectedMaterials
@@ -2554,10 +2563,12 @@ sap.ui.define([
 
                 MessageToast.show(
                     bSelected
-                        ? oMaterialResult.materialCount +
-                            " MatDoc seleccionado; se marcaron todas sus posiciones en " +
-                            oMaterialResult.huCount + " HU."
-                        : "Se eliminó la selección completa del MatDoc de esta HU."
+                        ? oMaterialResult.materialCount === 1
+                            ? "Se seleccionó 1 mercancía de esta HU."
+                            : "Se seleccionaron " +
+                                oMaterialResult.materialCount +
+                                " mercancías de todos los pedidos de esta HU."
+                        : "Se quitaron todas las mercancías de esta HU."
                 );
                 return;
             }
@@ -3843,6 +3854,20 @@ sap.ui.define([
                             });
                         }
                     );
+                var mConfirmationHu = {};
+
+                aConfirmationMaterials.forEach(function (oMaterial) {
+                    var sHuKey = [
+                        String(oMaterial.HuVenum || "").trim(),
+                        String(oMaterial.HuExidv || "").trim()
+                    ].join("|");
+
+                    if (sHuKey !== "|") {
+                        mConfirmationHu[sHuKey] = true;
+                    }
+                });
+                var iConfirmationHuCount =
+                    Object.keys(mConfirmationHu).length;
 
                 // MODO ACTUAL QAS: el usuario selecciona materiales como
                 // referencia, pero el backend recibe únicamente el MatDoc.
@@ -3860,7 +3885,7 @@ sap.ui.define([
                     matDocOnly: true,
                     total: oSummary.total || 0,
                     hu: oSummary.hu || 0,
-                    huSeleccionadas: 0,
+                    huSeleccionadas: iConfirmationHuCount,
                     material: oSummary.material || 0,
                     otros: oSummary.otros || 0,
                     selectionCount: aConfirmationMaterials.length,
@@ -4576,7 +4601,7 @@ sap.ui.define([
                     ""
                 ).trim();
             };
-
+            debugger;
             return {
                 MatDoc: sValidatedMatDoc,
                 MatYear: sMatYear,
@@ -6488,11 +6513,6 @@ sap.ui.define([
                                 : this._getEmptyCancellationSummary()
                         );
 
-                        this.getVM().setProperty(
-                            "/selectedSection",
-                            "detail"
-                        );
-
                         MessageToast.show(
                             oValidation.success
                                 ? "Movimiento 102 confirmado: " +
@@ -6501,15 +6521,59 @@ sap.ui.define([
                                 : sMessage
                         );
 
-                        if (sRunId) {
-                            this._getDetalleFinalByRunId(
-                                sRunId
+                        if (!oValidation.success) {
+                            // El POST fue atendido, pero SAP rechazó la
+                            // operación funcionalmente. No consultar
+                            // AnulacionDetalleSet: ECC no implementa su GET
+                            // y ese segundo error ocultaría el mensaje real.
+                            this.getVM().setProperty("/busy", false);
+                            this.getVM().setProperty(
+                                "/selectedSection",
+                                "preview"
                             );
-                        } else {
-                            this._getDetalleFinalByMatDoc(
-                                sMatDoc
+                            this.getVM().setProperty(
+                                "/canCancel",
+                                aSelections.length > 0
                             );
+                            this._showStatusMessageDialog(
+                                sMessage,
+                                "Anulación no ejecutada"
+                            );
+                            return;
                         }
+
+                        var bDetailReadEnabled =
+                            this.getVM().getProperty(
+                                "/backendDetailReadEnabled"
+                            ) === true;
+
+                        if (bDetailReadEnabled && sRunId) {
+                            this._getDetalleFinalByRunId(sRunId);
+                            return;
+                        }
+
+                        if (bDetailReadEnabled) {
+                            this._getDetalleFinalByMatDoc(sMatDoc);
+                            return;
+                        }
+
+                        // Mientras ECC no implemente
+                        // ANULACIONDETALLE_GET_ENTITYSET, reutilizamos el
+                        // detalle que venga expandido en la respuesta POST.
+                        var aResponseDetails =
+                            this._getDeepPreviewItems(oData);
+
+                        this.getVM().setProperty(
+                            "/detalle",
+                            aResponseDetails
+                        );
+                        this.getVM().setProperty("/busy", false);
+                        this.getVM().setProperty(
+                            "/selectedSection",
+                            aResponseDetails.length
+                                ? "detail"
+                                : "preview"
+                        );
                     }.bind(this),
 
                     error: function fnRequestError(
@@ -6901,6 +6965,10 @@ sap.ui.define([
         // POST profundo habilitado para el contrato confirmado de
         // AnulacionPreviewHeaderSet. Cambiar a true para volver a bloquearlo.
         backendPrevalidationOnly: false,
+        // ECC QAS todavía no implementa
+        // ANULACIONDETALLE_GET_ENTITYSET. Cambiar a true cuando el método
+        // esté transportado y validado en Gateway.
+        backendDetailReadEnabled: false,
         backendPlanValidated: false,
         canCancel: false,
         materialSelectionCount: 0,

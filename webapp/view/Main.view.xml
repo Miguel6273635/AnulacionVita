@@ -1156,7 +1156,7 @@
                             </VBox>
 
                             <Text
-                                text="{= ${viewModel>/matDocOnlyMode} ? 'Selecciona únicamente mercancías con documento GR y posición. Los embalajes se muestran como información.' : 'Selecciona la HU completa o elige únicamente los pedidos que deseas anular.' }"
+                                text="{= ${viewModel>/matDocOnlyMode} ? 'Puedes seleccionar mercancías individualmente o usar la casilla de la HU para incluir todos sus pedidos. Los embalajes se gestionan en ECC.' : 'Selecciona la HU completa o elige únicamente los pedidos que deseas anular.' }"
                                 wrapping="true"
                                 visible="{= ${viewModel>IsHU} &amp;&amp; !${viewModel>IsGroupHeader} }"
                                 class="huFlowHint" />
@@ -1180,21 +1180,24 @@
                         <ObjectStatus
                             text="{viewModel>DisplayStatusText}"
                             state="{viewModel>DisplayStatusState}"
+                            visible="{= !${viewModel>/matDocOnlyMode} || !${viewModel>IsChildRow} }"
                             class="rowStatusBadge" />
 
                         <CheckBox
-                            text="{= ${viewModel>/matDocOnlyMode} ? 'Seleccionar materiales de HU' : 'Seleccionar HU' }"
+                            text=""
                             selected="{= ${viewModel>/matDocOnlyMode} ? ${viewModel>HuMaterialSelected} : ${viewModel>HuSelected} }"
                             partiallySelected="{= ${viewModel>/matDocOnlyMode} &amp;&amp; ${viewModel>HuMaterialPartiallySelected} }"
                             enabled="{= !${viewModel>/busy} }"
                             tooltip="{=
                                 ${viewModel>/matDocOnlyMode}
-                                    ? 'Seleccionar todas las posiciones ECC del MatDoc en las HUs relacionadas'
+                                    ? ${viewModel>HuMaterialSelected}
+                                        ? 'Quitar todas las mercancías de esta HU'
+                                        : 'Seleccionar todas las mercancías de todos los pedidos de esta HU'
                                     : ${viewModel>HuSelected}
                                     ? 'Quitar selección de HU'
                                     : 'Seleccionar HU'
                             }"
-                            visible="{= ${viewModel>IsHU} &amp;&amp; !${viewModel>IsGroupHeader} &amp;&amp; !${viewModel>/matDocOnlyMode} }"
+                            visible="{= ${viewModel>IsHU} &amp;&amp; !${viewModel>IsGroupHeader} }"
                             select=".onSelectHu"
                             class="selectHuCheckBox" />
                     </HBox>
@@ -1204,7 +1207,7 @@
     </Table>
 
     <MessageStrip
-        text="{= ${viewModel>/matDocOnlyMode} ? 'La anulación se enviará por MatDoc completo con el alcance confirmado por ECC.' : 'Puedes seleccionar una HU completa o ajustar individualmente los pedidos incluidos en la anulación.' }"
+        text="{= ${viewModel>/matDocOnlyMode} ? 'Selecciona una HU completa o ajusta mercancías individuales. Antes de enviar se mostrará el detalle completo de todo lo que se anulará.' : 'Puedes seleccionar una HU completa o ajustar individualmente los pedidos incluidos en la anulación.' }"
         type="Information"
         showIcon="true"
         showCloseButton="false"

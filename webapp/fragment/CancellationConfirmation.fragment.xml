@@ -52,14 +52,14 @@
                         wrapping="true"
                         class="cancellationConfirmDescription" />
                     <Text
-                        text="{= ${viewModel>/confirmationDialog/matDocOnly} ? 'Revisa las posiciones confirmadas por ECC. Se enviará un único POST por el documento material completo.' : 'Revisa las HUs, los pedidos y los materiales seleccionados antes de continuar.' }"
+                        text="{= ${viewModel>/confirmationDialog/matDocOnly} ? 'Revisa todas las HUs, pedidos y mercancías marcadas. Esta es la selección exacta que se enviará en el POST.' : 'Revisa las HUs, los pedidos y los materiales seleccionados antes de continuar.' }"
                         wrapping="true"
                         class="cancellationConfirmDescription" />
                 </VBox>
 
                 <MessageStrip
-                    text="Las posiciones seleccionadas provienen del alcance validado por ECC. ECC recibirá el MatDoc completo y los campos HuVenum, HuExidv, ProveedoresSel, EbelnSel y EbelnsSel vacíos."
-                    type="Information"
+                    text="{= '¿Estás seguro de anular ' + ${viewModel>/confirmationDialog/selectionCount} + ' mercancía(s) distribuidas en ' + ${viewModel>/confirmationDialog/huSeleccionadas} + ' HU? Revisa el detalle antes de continuar; esta operación no debe confirmarse por error.' }"
+                    type="Warning"
                     showIcon="true"
                     showCloseButton="false"
                     visible="{viewModel>/confirmationDialog/matDocOnly}" />
@@ -78,11 +78,36 @@
                             class="cancellationConfirmSelectionIcon" />
                         <VBox width="100%">
                             <Text
-                                text="Materiales seleccionados"
+                                text="Mercancías que se anularán"
                                 class="cancellationConfirmSelectionLabel" />
                             <Text
                                 text="{= ${viewModel>/confirmationDialog/selectionCount} === 1 ? '1 posición ECC seleccionada' : ${viewModel>/confirmationDialog/selectionCount} + ' posiciones ECC seleccionadas' }"
                                 class="cancellationConfirmSelectionValue" />
+                        </VBox>
+                    </HBox>
+
+                    <HBox
+                        width="100%"
+                        wrap="Wrap"
+                        class="cancellationConfirmMetrics">
+                        <VBox class="cancellationConfirmMetric cancellationConfirmMetricHu">
+                            <Text text="HU afectadas" class="cancellationConfirmMetricLabel" />
+                            <ObjectNumber
+                                number="{viewModel>/confirmationDialog/huSeleccionadas}"
+                                class="cancellationConfirmMetricValue" />
+                        </VBox>
+                        <VBox class="cancellationConfirmMetric cancellationConfirmMetricMaterial">
+                            <Text text="Mercancías" class="cancellationConfirmMetricLabel" />
+                            <ObjectNumber
+                                number="{viewModel>/confirmationDialog/selectionCount}"
+                                class="cancellationConfirmMetricValue" />
+                        </VBox>
+                        <VBox class="cancellationConfirmMetric cancellationConfirmMetricOther">
+                            <Text text="Cantidad total" class="cancellationConfirmMetricLabel" />
+                            <ObjectNumber
+                                number="{viewModel>/eccPlan/cancelQuantity}"
+                                unit="{viewModel>/eccPlan/unit}"
+                                class="cancellationConfirmMetricValue" />
                         </VBox>
                     </HBox>
 
@@ -110,6 +135,14 @@
                                         text="{= (${viewModel>Maktx} || 'Sin nombre disponible') + ' · HU ' + (${viewModel>HuExidv} || ${viewModel>HuVenum} || '-') }"
                                         wrapping="true"
                                         class="cancellationConfirmProviderNumber" />
+                                    <Text
+                                        text="{= 'Pedido: ' + (${viewModel>Ebeln} || '-') + ' · Posición: ' + (${viewModel>Zeile} || '-') + ' · Lote: ' + (${viewModel>Charg} || '-') }"
+                                        wrapping="true"
+                                        class="cancellationConfirmProviderNumber" />
+                                    <ObjectStatus
+                                        text="{= (${viewModel>Menge} || '0') + ' ' + (${viewModel>Meins} || '') }"
+                                        state="Error"
+                                        class="cancellationConfirmSequence" />
                                 </VBox>
                             </HBox>
                         </items>
@@ -238,7 +271,7 @@
                         press=".onCloseCancellationConfirmation"
                         class="cancellationConfirmCancelButton" />
                     <Button
-                        text="Anular documento"
+                        text="Sí, anular selección"
                         type="Reject"
                         icon="sap-icon://decline"
                         press=".onConfirmCancellation"
