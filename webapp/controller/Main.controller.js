@@ -4601,7 +4601,7 @@ sap.ui.define([
                     ""
                 ).trim();
             };
-            debugger;
+
             return {
                 MatDoc: sValidatedMatDoc,
                 MatYear: sMatYear,
@@ -6088,16 +6088,61 @@ sap.ui.define([
             }, 50);
         },
 
-        _validateCancellationResponse: function (oData) {
+        _getSapResponseMessages: function (oData, oResponse) {
+            var aMessages = [];
+            var fnAdd = function (vMessage) {
+                var sText = typeof vMessage === "string"
+                    ? vMessage
+                    : vMessage && vMessage.value;
+
+                if (typeof sText === "string") {
+                    sText = sText.trim();
+                    if (sText && aMessages.indexOf(sText) === -1) {
+                        aMessages.push(sText);
+                    }
+                }
+            };
+            var fnAddDetails = function (aDetails) {
+                if (Array.isArray(aDetails)) {
+                    aDetails.forEach(function (oDetail) {
+                        fnAdd(oDetail && oDetail.message);
+                    });
+                }
+            };
+            var oBody = oData || {};
+            fnAdd(oBody.BapiMessage);
+            fnAdd(oBody.Message);
+
+            var oError = oBody.error || {};
+            fnAdd(oError.message);
+            fnAddDetails(oError.innererror && oError.innererror.errordetails);
+
+            var mHeaders = oResponse && (
+                oResponse.headers || oResponse.response && oResponse.response.headers
+            ) || {};
+            var sHeaderName = Object.keys(mHeaders).find(function (sName) {
+                return sName.toLowerCase() === "sap-message";
+            });
+            if (sHeaderName) {
+                try {
+                    var oSapMessage = JSON.parse(mHeaders[sHeaderName]);
+                    if (oSapMessage) {
+                        fnAdd(oSapMessage.message);
+                        fnAddDetails(oSapMessage.details);
+                    }
+                } catch (oParseError) {
+                    // La cabecera opcional no invalida los mensajes del cuerpo.
+                }
+            }
+
+            return aMessages.join("\n");
+        },
+
+        _validateCancellationResponse: function (oData, oResponse) {
             var sStatus = String(
                 oData && oData.Status || ""
             ).trim().toUpperCase();
-            var sMessage = String(
-                oData && (
-                    oData.BapiMessage ||
-                    oData.Message
-                ) || ""
-            ).trim();
+            var sMessage = this._getSapResponseMessages(oData, oResponse);
             var sReverseMatDoc = String(
                 oData && (
                     oData.ReverseMatDoc ||
@@ -6134,8 +6179,10 @@ sap.ui.define([
                 return {
                     success: false,
                     status: "W",
-                    message:
+                    message: [
+                        sMessage,
                         "SAP respondió la solicitud, pero no devolvió un documento de reversa 102 confirmado."
+                    ].filter(Boolean).join("\n")
                 };
             }
 
@@ -6434,7 +6481,7 @@ sap.ui.define([
 
                         if (typeof oOptions.onComplete === "function") {
                             var oBatchValidation =
-                                this._validateCancellationResponse(oData);
+                                this._validateCancellationResponse(oData, oResponse);
                             var sBatchStatus = String(
                                 oData && oData.Status
                                     ? oData.Status
@@ -6470,7 +6517,7 @@ sap.ui.define([
                         }
 
                         var oValidation =
-                            this._validateCancellationResponse(oData);
+                            this._validateCancellationResponse(oData, oResponse);
                         var sStatus = oValidation.status;
                         var sMessage = oValidation.message;
 
@@ -7072,36 +7119,16 @@ sap.ui.define([
             sDefaultMessage,
             oError
         ) {
-            var sMessage = sDefaultMessage;
-
+            var oResponse = null;
             try {
                 if (oError && oError.responseText) {
-                    var oResponse =
-                        JSON.parse(oError.responseText);
-
-                    if (
-                        oResponse &&
-                        oResponse.error &&
-                        oResponse.error.message &&
-                        oResponse.error.message.value
-                    ) {
-                        sMessage =
-                            oResponse.error.message.value;
-                    }
-                } else if (
-                    oError &&
-                    oError.message
-                ) {
-                    sMessage = oError.message;
+                    oResponse = JSON.parse(oError.responseText);
                 }
             } catch (e) {
-                if (
-                    oError &&
-                    oError.message
-                ) {
-                    sMessage = oError.message;
-                }
+                // Una respuesta no JSON aún puede incluir una cabecera SAP.
             }
+            var sMessage = this._getSapResponseMessages(oResponse, oError) ||
+                oError && oError.message || sDefaultMessage;
 
             this.getVM().setProperty("/resultado", {
                 Status: "E",

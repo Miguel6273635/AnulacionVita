@@ -6503,6 +6503,7 @@ body,
 }
 
 .statusMessageText {
+    white-space: pre-line;
     color: #23384a !important;
     font-size: 0.94rem !important;
     font-weight: 750 !important;
